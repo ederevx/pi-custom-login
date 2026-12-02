@@ -5,7 +5,7 @@
  * fake pi surface: providers, commands, and the command context.
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -125,7 +125,13 @@ const nativeFetch = globalThis.fetch;
 let scratchRoot: string | undefined;
 
 export function scratchDir(): string {
-	if (scratchRoot === undefined) scratchRoot = mkdtempSync(join(homedir(), "tmp", "pi-custom-login-tests-"));
+	if (scratchRoot === undefined) {
+		// The host retires ~/tmp in favour of a per-task ~/.tmp; honour the
+		// task's own scratch directory when the harness is given one.
+		const parent = process.env.TMPDIR ?? join(homedir(), ".tmp");
+		mkdirSync(parent, { recursive: true });
+		scratchRoot = mkdtempSync(join(parent, "pi-custom-login-tests-"));
+	}
 	return scratchRoot;
 }
 
@@ -194,6 +200,8 @@ export class FakeCommandContext {
 	readonly offers: string[][] = [];
 	readonly titles: string[] = [];
 	readonly unavailable = new Set<string>();
+	/** Provider ids pi itself provides, so a collision can be exercised. */
+	readonly builtins = new Set<string>();
 	readonly prompts: string[] = [];
 	private readonly answers: Array<string | undefined>;
 	private readonly selections: Array<string | undefined>;
@@ -225,6 +233,10 @@ export class FakeCommandContext {
 				.filter(([provider]) => !this.unavailable.has(provider))
 				.flatMap(([provider, models]) => models.map(() => ({ provider }))),
 		getProviderDisplayName: (providerId: string): string => providerId,
+		getProvider: (providerId: string): unknown =>
+			!this.builtins.has(providerId) && !this.knownModels.has(providerId)
+				? undefined
+				: { name: providerId },// a built-in or an already registered provider
 	};
 
 	constructor(

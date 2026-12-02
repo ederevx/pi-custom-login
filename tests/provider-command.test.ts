@@ -83,6 +83,25 @@ test("a removal without an id and an unknown action print the usage", async () =
 	}
 });
 
+test("add refuses an id this pi build already provides", async () => {
+	const { pi, store } = subject("command-collision");
+	const ctx = new FakeCommandContext();
+	ctx.builtins.add("openai");
+	await pi.command("providers", "add openai https://other.example/v1", ctx);
+	assertEq(ctx.lastMessage, "openai is a provider this pi build already has; choose another id");
+	assertEq(pi.providers.has("openai"), false, "the built-in registration is untouched");
+	assertEq(store.all().openai, undefined, "nothing is written");
+});
+
+test("add refuses a base URL that is not an absolute http(s) URL", async () => {
+	const { pi } = subject("command-url");
+	const ctx = new FakeCommandContext();
+	await pi.command("providers", "add verboo sk-live-not-a-url", ctx);
+	assertEq(ctx.lastMessage, "The base URL must be an absolute http(s) URL with no credentials or query");
+	assertEq(pi.providers.has("verboo"), false);
+	assertEq(ctx.lastMessage.includes("sk-live"), false, "the refused value is never echoed");
+});
+
 test("list reports the stored providers and an empty store", async () => {
 	const { pi } = subject("command-list");
 	const empty = new FakeCommandContext();
@@ -91,5 +110,5 @@ test("list reports the stored providers and an empty store", async () => {
 	await pi.command("providers", "add first https://first.example/v1", new FakeCommandContext());
 	const filled = new FakeCommandContext();
 	await pi.command("providers", "list", filled);
-	assertEq(filled.lastMessage, "first https://first.example/v1");
+	assertEq(filled.lastMessage, "first", "the list names ids, never the stored URL");
 });

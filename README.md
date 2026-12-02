@@ -28,9 +28,11 @@ The package has no runtime dependencies; it uses the host-provided
 ```
 
 `/providers add verboo https://code.verboo.ai/router/v1` records the provider
-and registers it immediately; missing arguments are prompted for. The key is
-never passed here: `/providers` takes no key argument at all, so a pasted one is
-refused instead of written to disk.
+and registers it immediately; missing arguments are prompted for. Both
+arguments are validated: the id must be a plain slug and the URL an absolute
+http(s) URL without credentials or a query, so a pasted key is refused instead
+of written to disk, and an id pi already provides is refused because pi would
+give that provider's own credentials to the new URL.
 
 The registration is stored in `<agent-dir>/custom-providers.json`
 (`$PI_CODING_AGENT_DIR`, else `~/.pi/agent`) and replayed at every start.
@@ -40,7 +42,7 @@ Run `/login <id>` afterwards to store the key in pi's credential store, then
 ## Edit a model configuration
 
 `/providers-settings` opens a menu that edits one model of one registered
-provider. Every field pi accepts for a model can be overridden:
+provider. The following fields can be overridden:
 
 | Field | Meaning |
 | --- | --- |
