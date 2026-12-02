@@ -51,7 +51,12 @@ export class ModelFailover {
 			return attempt;
 		}
 		const output = createAssistantMessageEventStream();
-		void this.forward(model, attempt, context, options, output).catch(() => output.end());
+		void this.forward(model, attempt, context, options, output).catch((error: unknown) => {
+			// A throw is still a finished stream: the caller awaits `result()`.
+			const message = ModelFailover.unfinished(model, options?.signal?.aborted === true, ModelFailover.description(error));
+			output.push({ type: "error", reason: options?.signal?.aborted === true ? "aborted" : "error", error: message });
+			output.end(message);
+		});
 		return output;
 	}
 
@@ -65,6 +70,7 @@ export class ModelFailover {
 	): Promise<void> {
 		let start: AssistantMessageEvent | undefined;
 		let forwarding = false;
+		let terminal: AssistantMessage | undefined;
 		for await (const event of attempt) {
 			if (!forwarding && event.type === "start") {
 				start = event;
@@ -72,15 +78,41 @@ export class ModelFailover {
 			}
 			if (!forwarding && event.type === "error" && this.failed(model, event.error, event.reason, options)) {
 				await this.failOver(model, event, context, options, output);
-				break;
+				return;
 			}
 			if (!forwarding && start !== undefined) {
 				output.push(start);
 			}
 			forwarding = true;
 			output.push(event);
+			if (event.type === "done") {
+				terminal = event.message;
+			} else if (event.type === "error") {
+				terminal = event.error;
+			}
 		}
-		output.end();
+		// A stream can end without a terminal event (`end(message)`, or a bare
+		// close). The result is the message pi will read, so it settles the
+		// wrapper too; when there is none, the turn ends with an error instead
+		// of a promise that never resolves.
+		const settled = terminal ?? (await ModelFailover.settled(attempt));
+		if (settled !== undefined) {
+			if (!forwarding && start !== undefined) {
+				output.push(start);
+			}
+			if (terminal === undefined) {
+				output.push(ModelFailover.terminal(settled));
+			}
+			output.end(settled);
+			return;
+		}
+		if (!forwarding && start !== undefined) {
+			output.push(start);
+		}
+		const aborted = options?.signal?.aborted === true;
+		const message = ModelFailover.unfinished(model, aborted, "Provider stream ended without a final response.");
+		output.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
+		output.end(message);
 	}
 
 	/** A cancel, a normal ending, and a context overflow pi compacts on are not provider failures. */
@@ -100,17 +132,37 @@ export class ModelFailover {
 		// place this failure's own notice belongs in is taken before the fallback runs.
 		const noticeIndex = this.pending.length;
 		try {
-			const target = this.target(model);
-			if (target === undefined || this.context === undefined) {
+			if (this.context === undefined) {
+				this.notice(`${model.provider}/${model.id} failed and no session is bound yet, so no fallback could run`, "warning", noticeIndex);
 				output.push(failure);
+				output.end(failure.error);
+				return;
+			}
+			const target = this.target(model);
+			if (target === undefined) {
+				output.push(failure);
+				output.end(failure.error);
 				return;
 			}
 			const attempt = this.context.modelRegistry.streamSimple(target, context, this.options(target, options));
 			const served = await this.pipe(attempt, output);
+			if (served === undefined) {
+				// Nothing to serve: keep the original failure visible and say so.
+				this.notice(
+					`${model.provider}/${model.id} failed and its fallback ${target.provider}/${target.id} returned no final response`,
+					"warning",
+					noticeIndex,
+				);
+				output.push(failure);
+				output.end(failure.error);
+				return;
+			}
 			this.report(model, failure.error, served, noticeIndex);
+			output.end(served);
 		} catch (error) {
 			output.push(failure);
-			this.notice(`${model.provider}/${model.id} failed and its fallback could not run: ${(error as Error).message}`, "warning");
+			this.notice(`${model.provider}/${model.id} failed and its fallback could not run: ${ModelFailover.description(error)}`, "warning", noticeIndex);
+			output.end(failure.error);
 		}
 	}
 
@@ -148,7 +200,50 @@ export class ModelFailover {
 				served = event.error;
 			}
 		}
+		if (served === undefined) {
+			const settled = await ModelFailover.settled(attempt);
+			if (settled !== undefined) {
+				output.push(ModelFailover.terminal(settled));
+				served = settled;
+			}
+		}
 		return served;
+	}
+
+	/** The message a stream ends with when it closed without a terminal event.
+	 *  `end(message)` resolves the result at once; a bare `end()` never does, so
+	 *  the probe must not wait on a promise that may stay pending. */
+	private static async settled(attempt: AssistantMessageEventStream): Promise<AssistantMessage | undefined> {
+		const probe = await Promise.race([
+			attempt.result(),
+			new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 0)),
+		]);
+		return probe !== undefined && probe.stopReason !== "pending" ? probe : undefined;
+	}
+
+	/** The terminal event pi's loop reads for one final message. */
+	private static terminal(message: AssistantMessage): AssistantMessageEvent {
+		return message.stopReason === "error" || message.stopReason === "aborted"
+			? { type: "error", reason: message.stopReason, error: message }
+			: { type: "done", message };
+	}
+
+	/** A final message for a stream that ended without one. */
+	private static unfinished(model: Model<Api>, aborted: boolean, detail: string): AssistantMessage {
+		return {
+			role: "assistant",
+			content: [],
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: aborted ? "aborted" : "error",
+			errorMessage: detail,
+		} as AssistantMessage;
+	}
+
+	private static description(error: unknown): string {
+		return error instanceof Error ? error.message : String(error);
 	}
 
 	/** Credentials and headers were resolved for the failed provider, so the fallback resolves its own. */

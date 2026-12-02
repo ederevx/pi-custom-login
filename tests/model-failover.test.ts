@@ -119,6 +119,16 @@ async function forward(name: string, entry: Record<string, unknown>): Promise<{ 
 	return { ctx, failover, pi };
 }
 
+/** The stop reason pi's caller would read, or "timeout" when it never settles. */
+async function settles(stream: unknown): Promise<string> {
+	const settled = await Promise.race([
+		(stream as { result(): Promise<{ stopReason?: string } | undefined> }).result(),
+		new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 50)),
+	]);
+	if (settled === "timeout") return "timeout";
+	return String(settled?.stopReason ?? "none");
+}
+
 async function collect(stream: unknown): Promise<Array<Record<string, unknown>>> {
 	const events: Array<Record<string, unknown>> = [];
 	for await (const event of stream as AsyncIterable<Record<string, unknown>>) {
@@ -276,22 +286,34 @@ test("a cancelled fallback is reported as cancelled, never as having served", as
 	assertEq(ctx.lastMessage.includes("$"), false);
 });
 
-test("an attempt that stops without a final event still ends the stream", async () => {
+test("an attempt that stops without a final event ends the stream with a result", async () => {
 	reset();
 	primary.push([start("verboo", "a")]);
 	const plain = new FakePi();
 	const store = new ProviderStore(`${scratchDir()}/failover-silent-plain`);
 	store.add("verboo", { baseUrl: BASE_URL });
-	const forwarded = await collect(new ModelFailover(plain.extension(), store).stream(model("verboo", "a") as never, {} as never, {}));
-	assertEq(JSON.stringify(forwarded.map((event) => event.type)), JSON.stringify(["start"]));
+	const stream = new ModelFailover(plain.extension(), store).stream(model("verboo", "a") as never, {} as never, {});
+	const forwarded = await collect(stream);
+	assertEq(
+		JSON.stringify(forwarded.map((event) => event.type)),
+		JSON.stringify(["start"]),
+		"a model with no fallback keeps pi's own stream untouched",
+	);
 
 	reset();
 	primary.push([start("verboo", "a"), failed("verboo", "a", "boom")]);
 	const { ctx, failover } = await forward("failover-silent", { modelOverrides: { a: { fallback: { provider: "other", model: "b" } } } });
 	ctx.registry.set("other/b", model("other", "b"));
 	ctx.scripts.push([start("other", "b")]);
-	const events = await collect(failover.stream(model("verboo", "a") as never, {} as never, {}));
-	assertEq(JSON.stringify(events.map((event) => event.type)), JSON.stringify(["start"]));
+	const wrapped = failover.stream(model("verboo", "a") as never, {} as never, {});
+	const events = await collect(wrapped);
+	assertEq(events.at(-1)?.type, "error", "the original failure is the last event");
+	assertEq(
+		String((events.at(-1) as { error?: { errorMessage?: string } }).error?.errorMessage),
+		"boom",
+		"a fallback that serves nothing keeps the primary's error visible",
+	);
+	assertEq((await settles(wrapped)) !== "timeout", true, "the caller's result settles");
 });
 
 test("the chain follows stored fallbacks and ends at a model without one", () => {
