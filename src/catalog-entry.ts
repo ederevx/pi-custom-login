@@ -1,6 +1,6 @@
 /** Turns one `/models` catalog entry into a pi model, refusing unusable ones. */
 
-import { DEFAULT_API, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, type RefreshedModels } from "./provider-config.ts";
+import { DEFAULT_API, FallbackLimits, type RefreshedModels } from "./provider-config.ts";
 
 export class CatalogEntry {
 	private readonly fields: Record<string, unknown>;
@@ -54,14 +54,14 @@ export class CatalogEntry {
 		if (window !== undefined && ceiling !== undefined && window > ceiling) {
 			throw this.failure("advertises a context window above its max_context_window");
 		}
-		return window ?? this.firstLimit(["max_context_window"]) ?? ceiling ?? DEFAULT_CONTEXT_WINDOW;
+		return window ?? this.firstLimit(["max_context_window"]) ?? ceiling ?? FallbackLimits.contextWindow();
 	}
 
 	/** `max_output_tokens` is the flat name; `limit.output` and `max_output_length`
 	 *  are the same cap under other names, and only stand in for it. */
 	private maxTokens(metadata: Record<string, unknown> | undefined): number {
 		const declared = this.firstLimit(["max_output_tokens"], ["limit", "output"], ["max_output_length"]);
-		return declared ?? this.limit(metadata, "max_output_tokens") ?? DEFAULT_MAX_TOKENS;
+		return declared ?? this.limit(metadata, "max_output_tokens") ?? FallbackLimits.maxTokens();
 	}
 
 	/** A declared reasoning shape settles the question for the entry itself, and a

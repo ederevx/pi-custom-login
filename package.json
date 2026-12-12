@@ -1,6 +1,6 @@
 {
   "name": "pi-custom-login",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Register custom OpenAI-compatible providers in pi through /providers and let their /models catalog supply the model list.",
   "type": "module",
   "license": "MIT",
@@ -24,7 +24,8 @@
     "src/",
     "settings-declaration.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "lib/"
   ],
   "pi": {
     "extensions": [

@@ -1,7 +1,12 @@
 import { spawnSync } from "node:child_process";
 
 import { ModelCatalog } from "../src/model-catalog.ts";
-import { CONTEXT_WINDOW_VARIABLE, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, MAX_TOKENS_VARIABLE, type CatalogRefreshContext, type ProviderEntry } from "../src/provider-config.ts";
+import { FallbackLimits, type CatalogRefreshContext, type ProviderEntry } from "../src/provider-config.ts";
+
+const CONTEXT_WINDOW_VARIABLE = "PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW";
+const MAX_TOKENS_VARIABLE = "PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS";
+const DEFAULT_CONTEXT_WINDOW = FallbackLimits.contextWindow();
+const DEFAULT_MAX_TOKENS = FallbackLimits.maxTokens();
 import { assertEq, assertRejects, test } from "./harness.ts";
 
 const CONFIG_MODULE = new URL("../src/provider-config.ts", import.meta.url).href;
@@ -14,7 +19,7 @@ function loadFresh(variable: string, value: string | undefined): { status: numbe
 	delete env[CONTEXT_WINDOW_VARIABLE];
 	delete env[MAX_TOKENS_VARIABLE];
 	if (value !== undefined) env[variable] = value;
-	const script = `import * as c from "${CONFIG_MODULE}"; console.log(JSON.stringify({ [c.CONTEXT_WINDOW_VARIABLE]: c.DEFAULT_CONTEXT_WINDOW, [c.MAX_TOKENS_VARIABLE]: c.DEFAULT_MAX_TOKENS }));`;
+	const script = `import * as c from "${CONFIG_MODULE}"; import { FallbackLimits as L } from "${CONFIG_MODULE}"; console.log(JSON.stringify({ "PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW": L.contextWindow(), "PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS": L.maxTokens() }));`;
 	const run = spawnSync(process.execPath, ["--experimental-strip-types", "--experimental-transform-types", "--input-type=module", "-e", script], { env, encoding: "utf8" });
 	return { status: run.status, stderr: run.stderr ?? "", limits: run.status === 0 ? JSON.parse(run.stdout.trim()) : {} };
 }

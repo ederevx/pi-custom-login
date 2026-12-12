@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { CustomLoginSettings } from "../src/custom-login-settings.ts";
-import { SettingsStore } from "../src/settings-kit/store.ts";
+import { SettingsStore } from "../lib/settings-kit/store.ts";
 import { assertEq, test } from "./harness.ts";
 
 /** One isolated agent directory, so the store reads only this test's file. */

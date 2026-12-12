@@ -12,8 +12,6 @@ export const CONFIG_FILE = "custom-providers.json";
 export const COMMAND_NAME = "providers";
 export const COMMAND_NAME_SETTINGS = "providers-settings";
 export const DEFAULT_API = "openai-completions";
-export const CONTEXT_WINDOW_VARIABLE = "PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW";
-export const MAX_TOKENS_VARIABLE = "PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS";
 
 /**
  * The limits used when a catalog omits them. They are assumptions about the
@@ -32,8 +30,7 @@ export class FallbackLimits {
 	}
 }
 
-export const DEFAULT_CONTEXT_WINDOW = FallbackLimits.contextWindow();
-export const DEFAULT_MAX_TOKENS = FallbackLimits.maxTokens();
+
 
 /** The model that serves a request this model's provider failed. */
 export interface ModelFallback {

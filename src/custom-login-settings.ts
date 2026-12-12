@@ -2,10 +2,10 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { DeclarationFile } from "./settings-kit/declaration-file.ts";
-import { SettingsPresenter } from "./settings-kit/presenter.ts";
-import { SettingResolver } from "./settings-kit/resolver.ts";
-import { SettingsStore } from "./settings-kit/store.ts";
+import { DeclarationFile } from "../lib/settings-kit/declaration-file.ts";
+import { SettingsPresenter } from "../lib/settings-kit/presenter.ts";
+import { SettingResolver } from "../lib/settings-kit/resolver.ts";
+import { SettingsStore } from "../lib/settings-kit/store.ts";
 
 export const COMMAND_NAME = "custom-login-settings";
 
@@ -49,7 +49,9 @@ export class CustomLoginSettings {
 							ctx.ui.notify(`pi-custom-login: ${result.error}`, "error");
 							return;
 						}
-						ctx.ui.notify(`pi-custom-login: ${result.label} ${value} (saved)`, "info");
+						ctx.ui.notify(
+							`pi-custom-login: ${result.label} ${value} ` +
+							"(saved; applies at the next catalog refresh)", "info");
 					});
 			},
 		});

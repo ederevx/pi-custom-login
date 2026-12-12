@@ -194,6 +194,8 @@ Missing context and output limits fall back to two declared settings,
 `piCustomLogin` section of pi's `settings.json`, and restores the defaults.
 An environment variable still pins its row and wins; an invalid or empty
 variable is ignored, so it neither replaces the fallback nor pins the row.
+A saved limit applies at the next catalog refresh, since catalog entries are
+built when pi reads the provider's model list.
 
 ## Limits
 
