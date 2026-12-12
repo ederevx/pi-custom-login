@@ -3,16 +3,15 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem } from "@earendil-works/pi-tui";
 
-import { FallbackChain } from "./fallback-chain.ts";
 import { ModelOverrideRules } from "./model-override-rules.ts";
-import { COMMAND_NAME_SETTINGS, type ModelFallback, type ModelOverride, type ModelOverrides, type ProviderEntry } from "./provider-config.ts";
+import { COMMAND_NAME_SETTINGS, type ModelOverride, type ModelOverrides, type ProviderEntry } from "./provider-config.ts";
 import { ProviderRegistry } from "./provider-registry.ts";
 import { ProviderStore } from "./provider-store.ts";
 import { SettingsDialogs, type SettingRow } from "./settings-dialogs.ts";
 
 interface EditableField {
 	readonly label: string;
-	readonly kind: "text" | "boolean" | "limit" | "cost" | "modalities" | "json" | "fallback";
+	readonly kind: "text" | "boolean" | "limit" | "cost" | "modalities" | "json";
 	readonly path: readonly string[];
 }
 
@@ -36,12 +35,10 @@ export class ProviderSettingsCommand {
 		{ label: "samplingParamsByThinkingLevel", kind: "json", path: ["samplingParamsByThinkingLevel"] },
 		{ label: "headers", kind: "json", path: ["headers"] },
 		{ label: "compat", kind: "json", path: ["compat"] },
-		{ label: "fallback", kind: "fallback", path: ["fallback"] },
 	];
 	private static readonly MODALITIES = new Map([["text", ["text"]], ["text, image", ["text", "image"]]]);
 
 	private static readonly EDIT_VALUE = "Edit value";
-	private static readonly CHOOSE_FALLBACK = "Choose a model";
 	private static readonly CLEAR_FIELD = "Clear override";
 	private static readonly OVERRIDE = "override";
 	private static readonly CLEAR = "Clear this model's override";
@@ -184,11 +181,11 @@ export class ProviderSettingsCommand {
 		if (answer === undefined) {
 			return undefined;
 		}
-		await this.apply(answer.label, answer.choice, providerId, modelId, dialogs, ctx);
+		await this.apply(answer.label, answer.choice, providerId, modelId, ctx);
 		return answer.label;
 	}
 
-	private async apply(label: string, choice: string, providerId: string, modelId: string, dialogs: SettingsDialogs, ctx: ExtensionCommandContext): Promise<void> {
+	private async apply(label: string, choice: string, providerId: string, modelId: string, ctx: ExtensionCommandContext): Promise<void> {
 		if (label === ProviderSettingsCommand.OVERRIDE) {
 			this.commit(providerId, modelId, {}, ctx, `Cleared the override for ${modelId}`);
 			return;
@@ -201,7 +198,7 @@ export class ProviderSettingsCommand {
 			this.commit(providerId, modelId, ProviderSettingsCommand.without(this.override(providerId, modelId), field.path), ctx, `Cleared ${field.label} for ${modelId}`);
 			return;
 		}
-		const value = await this.value(field, choice, providerId, modelId, dialogs, ctx);
+		const value = await this.value(field, choice, providerId, modelId, ctx);
 		if (value === null) {
 			return;
 		}
@@ -213,10 +210,7 @@ export class ProviderSettingsCommand {
 	}
 
 	/** The value the chosen option stands for; null steps back and undefined is input that cannot be stored. */
-	private async value(field: EditableField, choice: string, providerId: string, modelId: string, dialogs: SettingsDialogs, ctx: ExtensionCommandContext): Promise<unknown> {
-		if (field.kind === "fallback") {
-			return this.chooseFallback(dialogs, ctx);
-		}
+	private async value(field: EditableField, choice: string, providerId: string, modelId: string, ctx: ExtensionCommandContext): Promise<unknown> {
 		if (field.kind === "boolean") {
 			return choice === "true";
 		}
@@ -248,36 +242,7 @@ export class ProviderSettingsCommand {
 		if (field.kind === "modalities") {
 			return [...ProviderSettingsCommand.MODALITIES.keys()];
 		}
-		if (field.kind === "fallback") {
-			return [ProviderSettingsCommand.CHOOSE_FALLBACK];
-		}
 		return [ProviderSettingsCommand.EDIT_VALUE];
-	}
-
-	/** Only a chat model with credentials can serve the turn, so only its provider is offered. */
-	private async chooseFallback(dialogs: SettingsDialogs, ctx: ExtensionCommandContext): Promise<ModelFallback | null> {
-		const available = await ctx.modelRegistry.getAvailableOfType("chat");
-		const providers = [...new Set(available.map((model) => model.provider))];
-		if (providers.length === 0) {
-			ctx.ui.notify("No provider with credentials has a chat model to fall back to", "warning");
-			return null;
-		}
-		const entries = providers.map((id) => {
-			const name = ctx.modelRegistry.getProviderDisplayName(id);
-			return { item: { value: id, label: id, description: name }, search: `${id} ${name}` };
-		});
-		let cursor: string | undefined;
-		for (;;) {
-			const provider = await dialogs.pick("Fallback provider", entries, [], false, cursor);
-			if (provider === undefined) {
-				return null;
-			}
-			const model = await this.chooseModel(provider, dialogs, ctx);
-			if (model !== undefined) {
-				return { provider, model };
-			}
-			cursor = provider;
-		}
 	}
 
 	/** The text `/model` searches, which pi keeps inside its own selector. */
@@ -291,10 +256,6 @@ export class ProviderSettingsCommand {
 		const value = stored !== undefined ? stored : ProviderSettingsCommand.at(ctx.modelRegistry.getModelOfType("chat", providerId, modelId), field.path);
 		if (value === undefined) {
 			return ProviderSettingsCommand.UNSET;
-		}
-		if (field.kind === "fallback" && typeof value === "object" && value !== null) {
-			const fallback = value as ModelFallback;
-			return `${fallback.provider}/${fallback.model}`;
 		}
 		if (field.kind === "modalities" && Array.isArray(value)) {
 			return value.join(", ");
@@ -408,10 +369,6 @@ export class ProviderSettingsCommand {
 			delete updated.modelOverrides;
 		} else {
 			updated.modelOverrides = overrides;
-		}
-		if (new FallbackChain({ ...this.store.all(), [providerId]: updated }).loops(providerId, modelId)) {
-			ctx.ui.notify(`${modelId} cannot fall back to a model that already falls back to it`, "warning");
-			return false;
 		}
 		this.store.add(providerId, updated);
 		this.registry.replace(providerId, updated);

@@ -1,13 +1,12 @@
 import { FakeCommandContext, FakePi, assertEq, scratchDir, test } from "./harness.ts";
 import { ProviderCommand } from "../src/provider-command.ts";
-import { ModelFailover } from "../src/model-failover.ts";
 import { ProviderRegistry } from "../src/provider-registry.ts";
 import { ProviderStore } from "../src/provider-store.ts";
 
 function subject(name: string): { pi: FakePi; store: ProviderStore } {
 	const pi = new FakePi();
 	const store = new ProviderStore(`${scratchDir()}/${name}`);
-	new ProviderCommand(pi.extension(), store, new ProviderRegistry(pi.extension(), new ModelFailover(pi.extension(), store))).register();
+	new ProviderCommand(pi.extension(), store, new ProviderRegistry(pi.extension())).register();
 	return { pi, store };
 }
 

@@ -1,5 +1,4 @@
 import { FakeCommandContext, FakePi, assertEq, scratchDir, test } from "./harness.ts";
-import { ModelFailover } from "../src/model-failover.ts";
 import { ProviderRegistry } from "../src/provider-registry.ts";
 import { ProviderSettingsCommand } from "../src/provider-settings-command.ts";
 import { ProviderStore } from "../src/provider-store.ts";
@@ -10,9 +9,6 @@ const EDIT = "Edit value";
 const CLEAR_FIELD = "Clear override";
 const CLEAR = "Clear this model's override";
 const OVERRIDE = "override";
-/** The fallback lists label a provider by its display name, which the fake returns as its id. */
-const FALLBACK_VERBOO = "verboo — verboo";
-const FALLBACK_OTHER = "other — other";
 
 const GLM_MODEL = {
 	id: "glm-5.2",
@@ -23,19 +19,10 @@ const GLM_MODEL = {
 	cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
 };
 
-const OTHER_MODEL = {
-	id: "m2",
-	name: "M2",
-	reasoning: false,
-	contextWindow: 4096,
-	maxTokens: 1024,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-};
-
 function subject(name: string): { pi: FakePi; store: ProviderStore } {
 	const pi = new FakePi();
 	const store = new ProviderStore(`${scratchDir()}/${name}`);
-	new ProviderSettingsCommand(pi.extension(), store, new ProviderRegistry(pi.extension(), new ModelFailover(pi.extension(), store))).register();
+	new ProviderSettingsCommand(pi.extension(), store, new ProviderRegistry(pi.extension())).register();
 	return { pi, store };
 }
 
@@ -170,7 +157,6 @@ test("the field list follows pi's documented order", async () => {
 		"samplingParamsByThinkingLevel",
 		"headers",
 		"compat",
-		"fallback",
 		OVERRIDE,
 	]));
 });
@@ -254,66 +240,13 @@ test("a JSON prompt shows the registry's effective value", async () => {
 	assertEq(ctx.prompts.at(-1), 'compat (current: {"supportsDeveloperRole":false})');
 });
 
-test("the fallback picker lists providers with a model and saves the pair", async () => {
-	const { pi, store } = registered("settings-fallback", {
-		baseUrl: "https://code.verboo.ai/router/v1",
-	});
-	const ctx = new FakeCommandContext([], [VERBOO, GLM, "fallback", "Choose a model", FALLBACK_OTHER, "m2 — M2"], { verboo: [GLM_MODEL], other: [OTHER_MODEL] });
-	store.add("other", { baseUrl: "https://other.test/v1" });
+test("a stored key the rules no longer accept is refused on save and left in place", async () => {
+	const legacy = { "glm-5.2": { fallback: { provider: "other", model: "m2" } } };
+	const { pi, store } = registered("settings-legacy-key", { baseUrl: "https://code.verboo.ai/router/v1", modelOverrides: legacy as never });
+	const ctx = new FakeCommandContext(["4096"], [VERBOO, GLM, "maxTokens", EDIT], { verboo: [GLM_MODEL] });
 	await pi.command("providers-settings", "", ctx);
-	assertEq(JSON.stringify(store.all().verboo.modelOverrides?.["glm-5.2"]?.fallback), JSON.stringify({ provider: "other", model: "m2" }));
-	assertEq(ctx.offers.some((options) => options.includes(FALLBACK_OTHER)), true);
-});
-
-test("the fallback picker refuses a target that cannot serve", async () => {
-	const cases: Array<[string, string, Record<string, unknown> | undefined, boolean, boolean, Array<string | undefined>, unknown, string]> = [
-		[
-			"settings-fallback-empty",
-			"nothing to offer",
-			undefined,
-			false,
-			false,
-			[VERBOO, GLM, "fallback", "Choose a model"],
-			undefined,
-			"No provider with credentials has a chat model to fall back to",
-		],
-		[
-			"settings-fallback-self",
-			"the model itself",
-			undefined,
-			true,
-			false,
-			[VERBOO, GLM, "fallback", "Choose a model", FALLBACK_VERBOO, GLM],
-			undefined,
-			"already falls back to it",
-		],
-		[
-			"settings-fallback-cycle",
-			"a model that falls back to it",
-			{ "glm-5.2": { contextWindow: 262144 } },
-			true,
-			true,
-			[VERBOO, GLM, "fallback", "Choose a model", FALLBACK_OTHER, "m2 — M2"],
-			{ "glm-5.2": { contextWindow: 262144 } },
-			"already falls back to it",
-		],
-	];
-	for (const [slug, label, overrides, available, otherProvider, selections, expected, message] of cases) {
-		const { pi, store } = registered(slug, {
-			baseUrl: "https://code.verboo.ai/router/v1",
-			...(overrides === undefined ? {} : { modelOverrides: overrides as never }),
-		});
-		if (otherProvider) {
-			store.add("other", {
-				baseUrl: "https://other.test/v1",
-				modelOverrides: { m2: { fallback: { provider: "verboo", model: "glm-5.2" } } },
-			});
-		}
-		const known = otherProvider ? { verboo: [GLM_MODEL], other: [OTHER_MODEL] } : { verboo: [GLM_MODEL] };
-		const ctx = new FakeCommandContext([], selections, known);
-		if (!available) ctx.unavailable.add("verboo");
-		await pi.command("providers-settings", "", ctx);
-		assertEq(JSON.stringify(store.all().verboo.modelOverrides), JSON.stringify(expected), label);
-		assertEq(ctx.lastMessage.includes(message), true, label);
-	}
+	assertEq(ctx.notifications.at(-1)?.type, "warning");
+	assertEq(ctx.lastMessage.includes("unknown modelOverrides.glm-5.2.fallback"), true);
+	assertEq(JSON.stringify(store.all().verboo.modelOverrides), JSON.stringify(legacy));
+	assertEq(pi.unregistered.length, 0);
 });

@@ -20,7 +20,7 @@ function withAgentDir(fn: (dir: string) => void): void {
 	}
 }
 
-test("the declared fallback limits are the rows, with their units", () => {
+test("the declared default limits are the rows, with their units", () => {
 	withAgentDir(() => {
 		const settings = new CustomLoginSettings();
 		const rows = settings.presenter.rows();

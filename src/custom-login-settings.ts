@@ -1,4 +1,4 @@
-/** The declared fallback limits, their command, and the resolver both use. */
+/** The declared default limits, their command, and the resolver both use. */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -23,9 +23,9 @@ export class CustomLoginSettings {
 		this.presenter = new SettingsPresenter(DECLARATIONS, store);
 	}
 
-	/** The effective fallback limits: env pins a row, then the stored
+	/** The effective default limits: env pins a row, then the stored
 	 *  override, then the declared default. An invalid or empty variable
-	 *  is ignored, so it never loses the fallback. */
+	 *  is ignored, so it never loses the default. */
 	limits(): { contextWindow: number; maxTokens: number } {
 		const resolver = new SettingResolver(DECLARATIONS.settings);
 		const value = (id: string): number => {
@@ -40,7 +40,7 @@ export class CustomLoginSettings {
 
 	register(pi: ExtensionAPI): void {
 		pi.registerCommand(COMMAND_NAME, {
-			description: "Edit custom-login fallback limits",
+			description: "Edit custom-login default limits",
 			handler: async (_args, ctx) => {
 				await this.presenter.present(ctx.ui, ctx.mode,
 					(id, value) => {

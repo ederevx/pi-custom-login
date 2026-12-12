@@ -788,9 +788,7 @@ test("an override the catalog refuses rejects before any request", async () => {
 		["a negative prompt cache lifetime", { promptCache: { short: -1 } }],
 		["a non-object compat", { compat: "fast" }],
 		["a prompt cache tier pi does not define", { promptCache: { medium: 60 } }],
-		["a fallback without a model", { fallback: { provider: "other" } }],
-		["a blank fallback provider", { fallback: { provider: " ", model: "b" } }],
-		["a fallback with an extra key", { fallback: { provider: "other", model: "b", api: "x" } }],
+		["a fallback, which this package no longer stores", { fallback: { provider: "other", model: "b" } }],
 	];
 	for (const [label, override] of cases) {
 		const row = `an override with ${label}`;
@@ -800,17 +798,6 @@ test("an override the catalog refuses rejects before any request", async () => {
 		assertEq(capture.requests, 0, row);
 		assertEq(capture.persisted, undefined, row);
 	}
-});
-
-test("a fallback is stored for the failover and never reaches the model", async () => {
-	respondWith({ data: [{ id: "m" }] });
-	const entry: ProviderEntry = {
-		baseUrl: "https://code.verboo.ai/router/v1",
-		modelOverrides: { m: { fallback: { provider: "other", model: "b" } } },
-	};
-	const model = (await new ModelCatalog(entry).models(networked()))[0] as unknown as Record<string, unknown>;
-	assertEq("fallback" in model, false);
-	assertEq(JSON.stringify(entry.modelOverrides?.m.fallback), JSON.stringify({ provider: "other", model: "b" }));
 });
 
 test("a malformed shape nothing consumed does not invalidate the entry", async () => {

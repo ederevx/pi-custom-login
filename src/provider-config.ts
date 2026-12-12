@@ -18,7 +18,7 @@ export const DEFAULT_API = "openai-completions";
  * endpoint, not verified model limits, so they are declared in
  * settings-declaration.json and editable through /custom-login-settings.
  * The environment pins a row; an invalid or empty variable is ignored rather
- * than replacing the fallback.
+ * than replacing the default.
  */
 export class FallbackLimits {
 	static contextWindow(): number {
@@ -28,14 +28,6 @@ export class FallbackLimits {
 	static maxTokens(): number {
 		return new CustomLoginSettings().limits().maxTokens;
 	}
-}
-
-
-
-/** The model that serves a request this model's provider failed. */
-export interface ModelFallback {
-	provider: string;
-	model: string;
 }
 
 /** A per-model override applied on top of the catalog's values for a provider. */
@@ -53,8 +45,6 @@ export interface ModelOverride {
 	samplingParamsByThinkingLevel?: ChatModelConfig["samplingParamsByThinkingLevel"];
 	headers?: ChatModelConfig["headers"];
 	compat?: ChatModelConfig["compat"];
-	/** The model that serves a request when this model's provider fails before answering. */
-	fallback?: ModelFallback;
 }
 
 /** Model id → override, stored beside the provider that owns the models. */

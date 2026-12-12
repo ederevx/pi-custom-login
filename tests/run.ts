@@ -21,7 +21,7 @@ import "./provider-command.test.ts";
 import "./provider-settings-command.test.ts";
 import "./searchable-select.test.ts";
 import "./settings-screen.test.ts";
-import "./model-failover.test.ts";
+import "./provider-registry.test.ts";
 
 await registry.runAll();
 cleanupScratch();

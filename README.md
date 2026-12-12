@@ -63,8 +63,7 @@ not returned yet. The fields screen lists every field with the value it
 currently resolves to beside it, marks whether that value is the override or
 the catalog's, and searches the same way; its `override` row clears the whole
 model's override. A field's choices open the value to type, the modalities to
-choose, the fallback picker, and "Clear override" when that one field is
-stored.
+choose, and "Clear override" when that one field is stored.
 
 The edit is stored under the provider in `custom-providers.json` and applied on
 top of the catalog's own values on every refresh, online or offline; clearing a
@@ -72,14 +71,16 @@ model's override returns it to the catalog's values. An edit the catalog would
 reject is refused and nothing is written. Object-valued fields merge field by
 field over the model, as they do in pi's own `modelOverrides`, while arrays and
 single values replace. Saved edits apply the next time the model list refreshes
-(open `/model` or restart).
+(open `/model` or restart). A stored key outside the table above — such as the
+`fallback` that 0.11 and earlier wrote — fails the refresh until it is removed
+from `custom-providers.json`.
 
 These overrides sit below pi's own `models.json` layer: a value in
 `providers.<provider-id>.modelOverrides.<exact-model-id>` there still wins.
 
 ## Settings
 
-`/custom-login-settings` edits the two fallback limits in pi's own settings
+`/custom-login-settings` edits the two default limits in pi's own settings
 surface. Each row carries its unit and declared default:
 
 | Row (`piCustomLogin`) | Default | Environment override |
@@ -90,28 +91,6 @@ surface. Each row carries its unit and declared default:
 The stored value lives under `piCustomLogin` in `settings.json`; the
 environment wins and marks the row read-only. The last row restores both
 defaults, leaving environment-pinned rows in place.
-
-## Fall back when a provider fails
-
-`/providers-settings` can name a `fallback` model for any model it edits, chosen
-from a provider whose model already has credentials. When a request to the
-model ends in a provider error before anything was streamed, the fallback serves
-that turn instead: the failed attempt contributes nothing, and the answer names
-the model that actually responded. Nothing else fails over — a cancel, a normal
-finish, a context overflow (pi compacts instead), and an error after content has
-been streamed all pass through unchanged. The extension adds no timer: when
-pi's own request timeout ends an attempt before anything streamed, that is a
-provider error and the fallback serves.
-
-Every failover is announced once the run settles, not while it streams, as an
-ordinary notice rather than a warning: it names both models and what the served
-turn cost, so no reply is silently billed to a provider you did not choose. A
-chain announces one line per hop, in the order the hops failed. Fallbacks
-chain: when the fallback fails too and is itself a provider of this extension,
-its own fallback applies. A model may not fall back to
-itself or to a chain that returns to it —
-`/providers-settings` refuses such a pair, and the failover refuses one found in
-the file rather than retrying forever.
 
 ## How the model list is built
 
@@ -193,7 +172,8 @@ Missing context and output limits fall back to two declared settings,
 `/custom-login-settings` shows both with their units, edits the
 `piCustomLogin` section of pi's `settings.json`, and restores the defaults.
 An environment variable still pins its row and wins; an invalid or empty
-variable is ignored, so it neither replaces the fallback nor pins the row.
+variable is ignored, so it neither replaces the stored or default value nor
+pins the row.
 A saved limit applies at the next catalog refresh, since catalog entries are
 built when pi reads the provider's model list.
 
@@ -222,13 +202,9 @@ built when pi reads the provider's model list.
 - A model's `api` and `baseUrl` are not overridable here: the key this provider
   stores is only sent to the endpoint registered with `/providers add`. Register
   the other endpoint as its own provider instead.
-- A fallback only replaces an attempt that failed before streaming anything, so
-  a partially streamed reply is never repeated on another model. Timing out is
-  such a failure: the extension adds no timer of its own, and pi's request
-  timeout decides when an attempt ends.
-- The fallback graph is read from `custom-providers.json` on every request, so a
-  hand-edited file that no longer parses fails requests for these providers
-  until it is fixed.
+- Requests go to the registered endpoint through pi's own `openai-completions`
+  stream; this package neither retries a failed request nor routes it to
+  another model.
 - Every catalog model is built with `compat.supportsDeveloperRole: false`, so
   instructions go out as the standard `system` role rather than the
   OpenAI-specific `developer` role that pi otherwise guesses for an unknown

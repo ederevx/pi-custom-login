@@ -148,26 +148,6 @@ export class FakePi {
 	readonly providers = new Map<string, ProviderConfig>();
 	readonly commands = new Map<string, { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> }>();
 	readonly unregistered: string[] = [];
-	private readonly handlers = new Map<string, Array<(event: { type: string }, ctx: unknown) => void>>();
-
-	on(event: string, handler: (event: { type: string }, ctx: unknown) => void): () => void {
-		const handlers = this.handlers.get(event) ?? [];
-		handlers.push(handler);
-		this.handlers.set(event, handlers);
-		return () => {};
-	}
-
-	/** Delivers the event pi emits once its session context is bound. */
-	async sessionStart(ctx: unknown): Promise<void> {
-		await this.emit("session_start", ctx);
-	}
-
-	/** Delivers any other lifecycle event pi emits, in the order it emits it. */
-	async emit(event: string, ctx?: unknown): Promise<void> {
-		for (const handler of this.handlers.get(event) ?? []) {
-			await handler({ type: event }, ctx);
-		}
-	}
 
 	registerProvider(id: string, config: ProviderConfig): void {
 		this.providers.set(id, config);
@@ -199,7 +179,6 @@ export class FakeCommandContext {
 	readonly notifications: Array<{ message: string; type?: string }> = [];
 	readonly offers: string[][] = [];
 	readonly titles: string[] = [];
-	readonly unavailable = new Set<string>();
 	/** Provider ids pi itself provides, so a collision can be exercised. */
 	readonly builtins = new Set<string>();
 	readonly prompts: string[] = [];
@@ -228,11 +207,6 @@ export class FakeCommandContext {
 			(providerId === undefined ? [] : [...(this.knownModels.get(providerId) ?? [])]).map((model) => ({ provider: providerId, ...model })),
 		getModelOfType: (_type: string, providerId: string, modelId: string): unknown =>
 			this.knownModels.get(providerId)?.find((model) => model.id === modelId),
-		getAvailableOfType: async (_type: string): Promise<Array<{ provider: string }>> =>
-			[...this.knownModels]
-				.filter(([provider]) => !this.unavailable.has(provider))
-				.flatMap(([provider, models]) => models.map(() => ({ provider }))),
-		getProviderDisplayName: (providerId: string): string => providerId,
 		getProvider: (providerId: string): unknown =>
 			!this.builtins.has(providerId) && !this.knownModels.has(providerId)
 				? undefined
