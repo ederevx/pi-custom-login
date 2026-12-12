@@ -77,6 +77,20 @@ single values replace. Saved edits apply the next time the model list refreshes
 These overrides sit below pi's own `models.json` layer: a value in
 `providers.<provider-id>.modelOverrides.<exact-model-id>` there still wins.
 
+## Settings
+
+`/custom-login-settings` edits the two fallback limits in pi's own settings
+surface. Each row carries its unit and declared default:
+
+| Row (`piCustomLogin`) | Default | Environment override |
+| --- | --- | --- |
+| `defaultContextWindow` — Default context window (tokens) | 131072 | `PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW` |
+| `defaultMaxTokens` — Default max output tokens (tokens) | 16384 | `PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS` |
+
+The stored value lives under `piCustomLogin` in `settings.json`; the
+environment wins and marks the row read-only. The last row restores both
+defaults, leaving environment-pinned rows in place.
+
 ## Fall back when a provider fails
 
 `/providers-settings` can name a `fallback` model for any model it edits, chosen
@@ -173,11 +187,13 @@ and finally `PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS`; a `truncation_policy` is a
 tool-output truncation policy, not a requestable output cap, so it is never
 used for it.
 
-Missing context and output limits fall back to
+Missing context and output limits fall back to two declared settings,
 `PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW` and
-`PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS`, 131072 and 16384 by default. Explicit
-settings must be positive safe integers; an invalid setting stops the
-extension from loading.
+`PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS`, 131072 and 16384 tokens by default.
+`/custom-login-settings` shows both with their units, edits the
+`piCustomLogin` section of pi's `settings.json`, and restores the defaults.
+An environment variable still pins its row and wins; an invalid or empty
+variable is ignored, so it neither replaces the fallback nor pins the row.
 
 ## Limits
 

@@ -15,6 +15,7 @@ try {
 
 import "./provider-store.test.ts";
 import "./model-catalog.test.ts";
+import "./custom-login-settings.test.ts";
 import "./provider-command.test.ts";
 import "./provider-settings-command.test.ts";
 import "./searchable-select.test.ts";

@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import { CustomLoginSettings } from "./custom-login-settings.ts";
 import { ModelFailover } from "./model-failover.ts";
 import { ProviderCommand } from "./provider-command.ts";
 import { ProviderRegistry } from "./provider-registry.ts";
@@ -14,6 +15,7 @@ export class CustomLoginExtension {
 		registry.registerAll(store.all());
 		new ProviderCommand(pi, store, registry).register();
 		new ProviderSettingsCommand(pi, store, registry).register();
+		new CustomLoginSettings().register(pi);
 	}
 }
 

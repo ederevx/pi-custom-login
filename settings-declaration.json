@@ -1,0 +1,25 @@
+{
+  "namespace": { "key": "piCustomLogin", "product": "pi-custom-login" },
+  "settings": [
+    {
+      "id": "defaultContextWindow",
+      "label": "Default context window (tokens)",
+      "description": "Assumed context window when a provider catalog omits one. It is an assumption about the endpoint, not a verified model limit.",
+      "kind": "number",
+      "integer": true,
+      "min": 1,
+      "default": 131072,
+      "env": [{ "name": "PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW" }]
+    },
+    {
+      "id": "defaultMaxTokens",
+      "label": "Default max output tokens (tokens)",
+      "description": "Assumed output limit when a provider catalog omits one. It is an assumption about the endpoint, not a verified model limit.",
+      "kind": "number",
+      "integer": true,
+      "min": 1,
+      "default": 16384,
+      "env": [{ "name": "PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS" }]
+    }
+  ]
+}

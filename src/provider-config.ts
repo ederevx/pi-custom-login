@@ -2,6 +2,8 @@
 
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
+import { CustomLoginSettings } from "./custom-login-settings.ts";
+
 /** The chat half of pi's model configuration, whose fields an override can set. */
 type ChatModelConfig = Extract<ProviderModelConfig, { type?: "chat" }>;
 
@@ -15,27 +17,18 @@ export const MAX_TOKENS_VARIABLE = "PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS";
 
 /**
  * The limits used when a catalog omits them. They are assumptions about the
- * endpoint, not verified model limits, so they are configurable.
+ * endpoint, not verified model limits, so they are declared in
+ * settings-declaration.json and editable through /custom-login-settings.
+ * The environment pins a row; an invalid or empty variable is ignored rather
+ * than replacing the fallback.
  */
 export class FallbackLimits {
 	static contextWindow(): number {
-		return FallbackLimits.read(CONTEXT_WINDOW_VARIABLE, 131072);
+		return new CustomLoginSettings().limits().contextWindow;
 	}
 
 	static maxTokens(): number {
-		return FallbackLimits.read(MAX_TOKENS_VARIABLE, 16384);
-	}
-
-	private static read(variable: string, fallback: number): number {
-		const configured = process.env[variable];
-		if (configured === undefined) {
-			return fallback;
-		}
-		const value = Number(configured);
-		if (!/^[1-9]\d*$/.test(configured) || !Number.isSafeInteger(value)) {
-			throw new Error(`${variable} is set but invalid; expected a positive safe integer. Unset it to use the default.`);
-		}
-		return value;
+		return new CustomLoginSettings().limits().maxTokens;
 	}
 }
 

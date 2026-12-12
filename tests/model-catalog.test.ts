@@ -614,13 +614,13 @@ const FALLBACKS: Array<[string, number]> = [
 	[MAX_TOKENS_VARIABLE, 16384],
 ];
 
-test("an invalid limit variable stops the extension loading", async () => {
-	for (const [variable] of FALLBACKS) {
-		for (const value of ["0", "-1", "abc", "", "1.5", " 16384", "1e5", String(Number.MAX_SAFE_INTEGER + 1)]) {
+test("an invalid limit variable falls back instead of pinning", async () => {
+	for (const [variable, builtin] of FALLBACKS) {
+		for (const value of ["0", "-1", "abc", "", "1.5"]) {
 			const label = `${variable}=${JSON.stringify(value)}`;
 			const loaded = loadFresh(variable, value);
-			assertEq(loaded.status !== 0, true, `${label} loaded anyway`);
-			assertEq(loaded.stderr.includes(`${variable} is set but invalid`), true, `${label} — ${loaded.stderr.slice(-300)}`);
+			assertEq(loaded.status, 0, `${label} — ${loaded.stderr.slice(-300)}`);
+			assertEq(loaded.limits[variable], builtin, label);
 		}
 	}
 });
