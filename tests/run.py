@@ -133,13 +133,18 @@ class Suites:
             self.report.infrastructure.append(
                 "scratch: %s: %s" % (SCRATCH_PARENT, error))
             return
+        released = False
         try:
-            self.execute(scratch)
+            released = self.execute(scratch)
         finally:
-            self.remove(scratch)
+            if released:
+                self.remove(scratch)
+            else:
+                # A tree the kit refused to release is evidence; keep it.
+                self.report.infrastructure.append("kept: %s" % (scratch,))
 
-    def execute(self, scratch: str) -> None:
-        """Plan and run every job, then read each outcome in job order."""
+    def execute(self, scratch: str) -> bool:
+        """Run every job, read each outcome; whether all trees were released."""
         try:
             settings = configuration.Configuration.from_environment()
             runner = Process(scratch, settings=settings)
@@ -150,11 +155,13 @@ class Suites:
                     suite.jobs(self.plan.suites))
         except self.SETUP_ERRORS as error:
             self.report.infrastructure.append("suites: %s" % (error,))
-            return
+            return True
+        released = True
         for name, outcome in zip(self.plan.suites, outcomes):
             self.replay(outcome)
             self.accept(name, outcome)
-            self.release(runner, name, outcome)
+            released = self.release(runner, name, outcome) and released
+        return released
 
     def replay(self, outcome) -> None:
         """One job's command and output, printed where it happened."""
@@ -194,13 +201,15 @@ class Suites:
                 "%s: exited %s with no failed case"
                 % (name, outcome.returncode))
 
-    def release(self, runner: Process, name: str, outcome) -> None:
+    def release(self, runner: Process, name: str, outcome) -> bool:
         """One job's tree back to the pool; a failure is named, not hidden."""
         try:
             runner.cleanup(outcome)
         except (OSError, ValueError) as error:
             self.report.infrastructure.append(
                 "cleanup: %s: %s" % (name, error))
+            return False
+        return True
 
     def remove(self, scratch: str) -> None:
         """Remove the scratch root this run created."""
