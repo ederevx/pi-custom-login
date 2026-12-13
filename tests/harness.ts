@@ -13,9 +13,20 @@ import type { ExtensionAPI, ExtensionCommandContext, ProviderConfig } from "@ear
 
 export type TestFn = () => void | Promise<void>;
 
-interface NonPass {
+/** One case that proved nothing here, and whether it ran to say so. */
+export interface Skip {
 	name: string;
 	reason: string;
+	kind: "unsupported" | "blocked";
+	executed: boolean;
+}
+
+/** What one suite reports to the kit worker. */
+export interface RunResult {
+	ran: number;
+	passed: number;
+	failed: string[];
+	skipped: Skip[];
 }
 
 /**
@@ -32,7 +43,7 @@ export class UnsupportedOutcome extends Error {
 
 class TestRegistry {
 	private readonly cases: Array<{ name: string; fn: TestFn }> = [];
-	private readonly nonPasses: NonPass[] = [];
+	private readonly nonPasses: Skip[] = [];
 	private passed = 0;
 	private readonly failures: string[] = [];
 
@@ -42,10 +53,14 @@ class TestRegistry {
 
 	/** Record a property this host cannot exercise. Never counts as a pass. */
 	unsupported(name: string, reason: string): void {
-		this.nonPasses.push({ name, reason });
+		this.skip(name, reason, false);
 	}
 
-	async runAll(): Promise<void> {
+	private skip(name: string, reason: string, executed: boolean): void {
+		this.nonPasses.push({ name, reason, kind: "unsupported", executed });
+	}
+
+	async runAll(): Promise<RunResult> {
 		for (const testCase of this.cases) {
 			const started = Date.now();
 			try {
@@ -54,7 +69,7 @@ class TestRegistry {
 				console.log(`  ok   ${testCase.name} (${Date.now() - started}ms)`);
 			} catch (error) {
 				if (error instanceof UnsupportedOutcome) {
-					this.unsupported(testCase.name, error.reason);
+					this.skip(testCase.name, error.reason, true);
 					console.log(`  n/a  ${testCase.name} — ${error.reason}`);
 					continue;
 				}
@@ -69,10 +84,7 @@ class TestRegistry {
 			for (const nonPass of this.nonPasses) console.log(`  n/a  ${nonPass.name} — ${nonPass.reason}`);
 		}
 		if (this.failures.length > 0) console.error(`Failed: ${this.failures.join(", ")}`);
-	}
-
-	get failed(): number {
-		return this.failures.length;
+		return { ran: this.cases.length, passed: this.passed, failed: [...this.failures], skipped: [...this.nonPasses] };
 	}
 }
 

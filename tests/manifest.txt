@@ -1,0 +1,13 @@
+# The harness every worker imports, then the suites in the order the old
+# runner imported them. A file the directory holds and this list omits is
+# an error, not a silent gap: tests/kit/manifest.py owns that check.
+harness.ts
+provider-store.test.ts
+model-catalog.test.ts
+custom-login-settings.test.ts
+settings-kit.test.ts
+provider-command.test.ts
+provider-settings-command.test.ts
+searchable-select.test.ts
+settings-screen.test.ts
+provider-registry.test.ts
