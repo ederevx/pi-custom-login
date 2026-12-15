@@ -86,7 +86,7 @@ surface. Each row carries its unit and declared default:
 | Row (`piCustomLogin`) | Default | Environment override |
 | --- | --- | --- |
 | `defaultContextWindow` — Default context window (tokens) | 131072 | `PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW` |
-| `defaultMaxTokens` — Default max output tokens (tokens) | 16384 | `PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS` |
+| `defaultMaxTokens` — Default max output tokens (tokens) | 131072 | `PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS` |
 
 The stored value lives under `piCustomLogin` in `settings.json`; the
 environment wins and marks the row read-only. The last row restores both
@@ -168,23 +168,26 @@ rate, so `cacheWrite` is zero; a window map whose values are not non-negative
 numbers is invalid. Malformed pricing objects or supported price fields fail the
 refresh without replacing the stored list. Other pricing formats and
 conditional pricing - including OpenCode's time-of-day `cost.multipliers` and
-any `overrides` beside a price - are not interpreted. Its output
-limit uses the data entry's `max_output_tokens`, then `limit.output`, then
-`max_output_length`; next comes the supplementary entry's `max_output_tokens`,
-and finally `PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS`; a `truncation_policy` is a
-tool-output truncation policy, not a requestable output cap, so it is never
-used for it.
+any `overrides` beside a price - are not interpreted. Its output limit uses
+the data entry's `max_output_tokens`, then
+`limit.output`, then `max_output_length`, then the supplementary entry's
+`max_output_tokens`. Only when all are absent does `defaultMaxTokens` apply.
+A `truncation_policy` controls tool-output truncation and is never used as an
+output cap.
 
-Missing context and output limits fall back to two declared settings,
-`PI_CUSTOM_LOGIN_DEFAULT_CONTEXT_WINDOW` and
-`PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS`, 131072 and 16384 tokens by default.
-`/custom-login-settings` shows both with their units, edits the
-`piCustomLogin` section of pi's `settings.json`, and restores the defaults.
-An environment variable still pins its row and wins; an invalid or empty
-variable is ignored, so it neither replaces the stored or default value nor
-pins the row.
-A saved limit applies at the next catalog refresh, since catalog entries are
-built when pi reads the provider's model list.
+Missing context and output limits fall back to `defaultContextWindow` and
+`defaultMaxTokens`, each 131072 tokens by default. These settings are
+independent. On endpoints that count reasoning tokens toward the output
+limit, reasoning and the final answer share that allowance; thinking effort
+alone does not guarantee that the answer will fit. `/custom-login-settings`
+shows both settings with their units and environment variables, edits the
+`piCustomLogin` section of pi's `settings.json`, and restores the defaults. An
+environment variable still pins its row and wins; an invalid or empty variable
+is ignored, so it neither replaces the stored or default value nor pins the
+row. A saved limit applies at the next catalog refresh, since catalog entries
+are built when pi reads the provider's model list. After changing a fallback
+or upgrading to a release with a new default, open `/model` while
+authenticated and online to refresh stored models.
 
 ## Limits
 

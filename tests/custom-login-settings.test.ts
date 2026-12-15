@@ -29,7 +29,7 @@ test("the declared default limits are the rows, with their units", () => {
 		assertEq(rows[0].label.includes("(tokens)"), true, rows[0].label);
 		assertEq(rows[0].value, "131072");
 		assertEq(rows[1].id, "defaultMaxTokens");
-		assertEq(rows[1].value, "16384");
+		assertEq(rows[1].value, "131072");
 	});
 });
 

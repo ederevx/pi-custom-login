@@ -18,7 +18,7 @@
       "kind": "number",
       "integer": true,
       "min": 1,
-      "default": 16384,
+      "default": 131072,
       "env": [{ "name": "PI_CUSTOM_LOGIN_DEFAULT_MAX_TOKENS" }]
     }
   ]

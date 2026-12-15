@@ -103,7 +103,7 @@ test("a catalog maps the fields pi needs", async () => {
 			reasoning: false,
 			input: ["text"],
 			contextWindow: 262144,
-			maxTokens: 16384,
+			maxTokens: 131072,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			compat: { supportsDeveloperRole: false },
 		},
@@ -417,6 +417,35 @@ test("a models field that is absent or empty adds no metadata", async () => {
 	}
 });
 
+test("an online refresh replaces stale output limits and prefers published limits", async () => {
+	const stored = [
+		{ id: "missing", maxTokens: 16384 },
+		{ id: "published", maxTokens: 16384 },
+	];
+
+	respondWith({
+		data: [
+			{ id: "missing" },
+			{ id: "published", max_output_tokens: 8192 },
+		],
+	});
+
+	const models = await new ModelCatalog(ENTRY).models(
+		networked({ stored: { models: stored as never } }),
+	);
+
+	assertEq(capture.requests, 1);
+	assertEq(models[0].maxTokens, 131072);
+	assertEq(models[1].maxTokens, 8192);
+
+	const persisted = capture.persisted?.models as
+		| readonly { maxTokens?: number }[]
+		| undefined;
+
+	assertEq(persisted?.[0].maxTokens, 131072);
+	assertEq(persisted?.[1].maxTokens, 8192);
+});
+
 test("an empty catalog is valid and replaces the stored list", async () => {
 	respondWith({ object: "list", data: [], models: [] });
 	const models = await new ModelCatalog(ENTRY).models(networked({ stored: { models: [{ id: "stored" }] as never } }));
@@ -669,7 +698,7 @@ test("a malformed catalog entry rejects before persisting", async () => {
 
 const FALLBACKS: Array<[string, number]> = [
 	[CONTEXT_WINDOW_VARIABLE, 131072],
-	[MAX_TOKENS_VARIABLE, 16384],
+	[MAX_TOKENS_VARIABLE, 131072],
 ];
 
 test("an invalid limit variable falls back instead of pinning", async () => {
