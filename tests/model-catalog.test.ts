@@ -9,6 +9,11 @@ const DEFAULT_CONTEXT_WINDOW = FallbackLimits.contextWindow();
 const DEFAULT_MAX_TOKENS = FallbackLimits.maxTokens();
 import { assertEq, assertRejects, test } from "./harness.ts";
 
+/** A full seven-key level map, so an expectation names only the levels it offers. */
+function levels(offered: Record<string, string | null>): Record<string, string | null> {
+	return { off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null, ...offered };
+}
+
 const CONFIG_MODULE = new URL("../src/provider-config.ts", import.meta.url).href;
 
 const ENTRY: ProviderEntry = { name: "Verboo", baseUrl: "https://code.verboo.ai/router/v1" };
@@ -84,6 +89,7 @@ test("a catalog maps the fields pi needs", async () => {
 			name: "GLM 5.2",
 			api: "openai-completions",
 			reasoning: true,
+			thinkingLevelMap: { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null },
 			input: ["text", "image"],
 			contextWindow: 1000000,
 			maxTokens: 32768,
@@ -198,6 +204,9 @@ test("an ollama-shaped catalog takes missing metadata from its top-level models 
 		]),
 	);
 	assertEq(JSON.stringify(models.map((model) => model.maxTokens)), JSON.stringify([DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS]));
+	assertEq(JSON.stringify(models[0].thinkingLevelMap), JSON.stringify(levels({ low: "low", high: "high" })));
+	assertEq("thinkingLevelMap" in models[1], false);
+	assertEq(JSON.stringify(models[2].thinkingLevelMap), JSON.stringify(levels({ off: "none", low: "low", high: "high", max: "max" })));
 	assertEq(JSON.stringify(capture.persisted?.models.map((model) => "compat" in model)), JSON.stringify([false, false, false]));
 });
 
@@ -223,6 +232,7 @@ test("a catalog shape supplies every model field pi wants", async () => {
 					name: "DeepSeek V4.1 Flash",
 					api: "openai-completions",
 					reasoning: true,
+					thinkingLevelMap: { off: null, minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max" },
 					input: ["text", "image"],
 					contextWindow: 1000000,
 					maxTokens: 384000,
@@ -383,6 +393,11 @@ const MALFORMED_METADATA: Array<[string, unknown]> = [
 	["a non-string modality", [{ slug: "model", input_modalities: ["text", 7] }]],
 	["levels that are not a list", [{ slug: "model", supported_reasoning_levels: "high" }]],
 	["a level without an effort", [{ slug: "model", supported_reasoning_levels: [{ effort: 7 }] }]],
+	["a blank string effort", [{ slug: "model", supported_reasoning_levels: [" "] }]],
+	["a blank object effort", [{ slug: "model", supported_reasoning_levels: [{ effort: "" }] }]],
+	["a null effort entry", [{ slug: "model", supported_reasoning_levels: [null] }]],
+	["an object missing effort", [{ slug: "model", supported_reasoning_levels: [{}] }]],
+	["a malformed effort after a valid one", [{ slug: "model", supported_reasoning_levels: ["high", 7] }]],
 ];
 
 test("a malformed models list rejects before persisting", async () => {
@@ -409,20 +424,53 @@ test("an empty catalog is valid and replaces the stored list", async () => {
 	assertEq(JSON.stringify(capture.persisted?.models), JSON.stringify([]));
 });
 
-test("reasoning is declared only by an explicit flag or a level above none", async () => {
-	const cases: Array<[string, unknown, unknown, boolean]> = [
-		["a true reasoning flag", { id: "m", reasoning: true }, undefined, true],
-		["a false reasoning flag", { id: "m", reasoning: false }, undefined, false],
-		["a true capabilities flag", { id: "m", capabilities: { reasoning: true } }, undefined, true],
-		["capabilities.reasoning without levels or a supported flag", { id: "m", capabilities: { reasoning: {} } }, undefined, false],
-		["metadata with only the none effort", { id: "model" }, [{ slug: "model", supported_reasoning_levels: [{ effort: "none" }] }], false],
-		["a feature list without reasoning against a supplementary effort", { id: "model", supported_features: [] }, [{ slug: "model", supported_reasoning_levels: [{ effort: "high" }] }], false],
+test("reasoning support and the levels pi offers come from what the catalog declares", async () => {
+	const cases: Array<[string, unknown, unknown, boolean, Record<string, string | null> | undefined]> = [
+		["a true reasoning flag", { id: "m", reasoning: true }, undefined, true, undefined],
+		["a false reasoning flag", { id: "m", reasoning: false }, undefined, false, undefined],
+		["a true capabilities flag", { id: "m", capabilities: { reasoning: true } }, undefined, true, undefined],
+		["capabilities.reasoning without levels or a supported flag", { id: "m", capabilities: { reasoning: {} } }, undefined, false, undefined],
+		["metadata with only the none effort", { id: "model" }, [{ slug: "model", supported_reasoning_levels: [{ effort: "none" }] }], false, undefined],
+		["a feature list without reasoning against a supplementary effort", { id: "model", supported_features: [] }, [{ slug: "model", supported_reasoning_levels: [{ effort: "high" }] }], false, undefined],
+		["a null reasoning flag ignores supplementary levels", { id: "model", reasoning: null }, [{ slug: "model", supported_reasoning_levels: ["high"] }], false, undefined],
+		["a supported object without levels keeps pi defaults", { id: "m", reasoning: { supported: true } }, undefined, true, undefined],
+		["a reasoning feature without levels keeps pi defaults", { id: "m", supported_features: ["reasoning"] }, undefined, true, undefined],
+		["a true flag takes supplementary levels", { id: "model", reasoning: true }, [{ slug: "model", supported_reasoning_levels: ["none", "low"] }], true, levels({ off: "none", low: "low" })],
+		["a reasoning feature takes supplementary levels", { id: "model", supported_features: ["reasoning"] }, [{ slug: "model", supported_reasoning_levels: ["max"] }], true, levels({ max: "max" })],
+		["a false flag ignores malformed supplementary levels", { id: "model", reasoning: false }, [{ slug: "model", supported_reasoning_levels: "high" }], false, undefined],
+		["an unsupported object wins over its levels", { id: "m", reasoning: { supported: false, effort: ["high"] } }, undefined, false, undefined],
+		["entry effort levels hide unlisted defaults", { id: "m", reasoning: { effort_levels: ["high"] } }, undefined, true, levels({ high: "high" })],
+		["entry effort accepts none and minimal", { id: "m", reasoning: { effort: ["none", "minimal"] } }, undefined, true, levels({ off: "none", minimal: "minimal" })],
+		["effort_levels wins over malformed effort", { id: "m", reasoning: { effort_levels: ["low"], effort: 7 } }, undefined, true, levels({ low: "low" })],
+		["capabilities effort exposes xhigh and max separately", { id: "m", capabilities: { reasoning: { effort: ["xhigh", "max"] } } }, undefined, true, levels({ xhigh: "xhigh", max: "max" })],
+		["metadata accepts plain effort strings", { id: "model" }, [{ slug: "model", supported_reasoning_levels: ["none", "medium"] }], true, levels({ off: "none", medium: "medium" })],
+		["metadata accepts mixed strings and effort objects", { id: "model" }, [{ slug: "model", supported_reasoning_levels: ["low", { effort: "high" }] }], true, levels({ low: "low", high: "high" })],
+		["none alone in an entry disables reasoning", { id: "m", reasoning: { effort: ["none"] } }, undefined, false, undefined],
+		["an empty list wins over explicit support", { id: "m", reasoning: { supported: true, effort: [] } }, undefined, false, undefined],
+		["an empty metadata list disables reasoning", { id: "model" }, [{ slug: "model", supported_reasoning_levels: [] }], false, undefined],
+		["unknown efforts do not add levels", { id: "m", reasoning: { effort: ["future", "high"] } }, undefined, true, levels({ high: "high" })],
+		["only unknown efforts disable reasoning", { id: "m", reasoning: { effort: ["future"] } }, undefined, false, undefined],
+		["none and unknown efforts disable reasoning", { id: "m", reasoning: { effort: ["none", "future"] } }, undefined, false, undefined],
+		["case duplicates keep the first published spelling", { id: "m", reasoning: { effort: ["HIGH", "high"] } }, undefined, true, levels({ high: "HIGH" })],
+		["ultra supplies max with its published spelling", { id: "m", reasoning: { effort: ["ultra"] } }, undefined, true, levels({ max: "ultra" })],
+		["canonical max wins over ultra", { id: "m", reasoning: { effort: ["ultra", "max"] } }, undefined, true, levels({ max: "max" })],
+		["canonical off wins over none", { id: "m", reasoning: { effort: ["none", "off", "low"] } }, undefined, true, levels({ off: "off", low: "low" })],
+		["a default alone does not declare support", { id: "model" }, [{ slug: "model", default_reasoning_level: "high" }], false, undefined],
+		["a default alone does not constrain a true flag", { id: "model", reasoning: true }, [{ slug: "model", default_reasoning_level: "high" }], true, undefined],
 	];
-	for (const [label, entry, metadata, reasoning] of cases) {
+	for (const [label, entry, metadata, reasoning, map] of cases) {
 		respondWith(metadata === undefined ? { data: [entry] } : { data: [entry], models: metadata });
 		const models = await new ModelCatalog(ENTRY).models(networked());
 		assertEq(models[0].reasoning, reasoning, label);
+		assertEq(JSON.stringify(models[0].thinkingLevelMap), JSON.stringify(map), label);
+		assertEq("thinkingLevelMap" in models[0], map !== undefined, label);
 	}
+});
+
+test("a positive flag validates supplementary levels", async () => {
+	respondWith({ data: [{ id: "model", reasoning: true }], models: [{ slug: "model", supported_reasoning_levels: [7] }] });
+	await assertRejects(() => new ModelCatalog(ENTRY).models(networked()), "has an invalid supported_reasoning_levels entry");
+	assertEq(capture.persisted, undefined);
 });
 
 test("a model name falls back to the id only where nothing names it", async () => {
@@ -603,6 +651,10 @@ const MALFORMED: Array<[string, unknown]> = [
 	["a non-boolean vision", [{ id: "model", vision: "yes" }]],
 	["non-list effort levels", [{ id: "model", reasoning: { effort_levels: "high" } }]],
 	["non-string effort levels", [{ id: "model", reasoning: { effort_levels: [7] } }]],
+	["blank effort levels", [{ id: "model", reasoning: { effort_levels: [" "] } }]],
+	["object entry efforts", [{ id: "model", reasoning: { effort: [{ effort: "high" }] } }]],
+	["invalid efforts beside explicit support", [{ id: "model", reasoning: { supported: true, effort: [7] } }]],
+	["invalid efforts beside explicit denial", [{ id: "model", reasoning: { supported: false, effort: [7] } }]],
 	["a valid entry ahead of a bad one", [VALID, { id: "model", vision: null }]],
 ];
 
@@ -670,6 +722,7 @@ test("an override wins over the catalog while the raw list is persisted", async 
 			name: "Renamed",
 			api: "openai-completions",
 			reasoning: false,
+			thinkingLevelMap: { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null },
 			input: ["text", "image"],
 			contextWindow: 262144,
 			maxTokens: 8192,
@@ -684,12 +737,31 @@ test("an override wins over the catalog while the raw list is persisted", async 
 			name: "GLM 5.2",
 			api: "openai-completions",
 			reasoning: true,
+			thinkingLevelMap: { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null },
 			input: ["text", "image"],
 			contextWindow: 1000000,
 			maxTokens: 32768,
 			cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
 		}),
 	);
+});
+
+test("a thinking level override merges over the published map", async () => {
+	const body = { data: [{ id: "model" }], models: [{ slug: "model", supported_reasoning_levels: ["none", "low", "high", "max"] }] };
+	respondWith(body);
+	const entry: ProviderEntry = { ...ENTRY, modelOverrides: { model: { thinkingLevelMap: { low: null, high: "custom" } } } };
+	const models = await new ModelCatalog(entry).models(networked());
+	assertEq(JSON.stringify(models[0].thinkingLevelMap), JSON.stringify(levels({ off: "none", high: "custom", max: "max" })));
+	assertEq(JSON.stringify(models[0].compat), JSON.stringify({ supportsDeveloperRole: false }));
+	assertEq(
+		JSON.stringify((capture.persisted?.models[0] as { thinkingLevelMap?: unknown }).thinkingLevelMap),
+		JSON.stringify(levels({ off: "none", low: "low", high: "high", max: "max" })),
+	);
+	const stored = capture.persisted?.models as never;
+	respondWith(body);
+	const offline = await new ModelCatalog(entry).models(context({ stored: { models: stored }, allowNetwork: false }));
+	assertEq(JSON.stringify(offline[0].thinkingLevelMap), JSON.stringify(levels({ off: "none", high: "custom", max: "max" })));
+	assertEq(capture.requests, 0);
 });
 
 test("the stored list is overridden offline too", async () => {

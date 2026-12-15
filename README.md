@@ -99,7 +99,8 @@ Every registered provider is an `openai-completions` provider with
 `refreshModels` hook at startup, when `/model` opens, and after `/login`; the
 hook requests `GET <baseUrl>/models` with the credential pi resolved, maps each
 entry's `id`, `display_name`, `context_window`, `max_output_tokens`, `vision`, and
-`reasoning.effort_levels`, and persists the result for the next start. Offline
+both its reasoning support and the thinking levels it publishes, and persists the
+result for the next start. Offline
 or without a credential the previously stored list is returned unchanged, and
 a failed, malformed, or unusable response leaves it untouched rather than
 emptying it. Re-adding an id replaces its registration.
@@ -115,7 +116,8 @@ sits in:
 | context window | `context_window`, then `limit.context`, `context_length`; `max_context_window` only stands in when none of those is present |
 | output cap | `max_output_tokens`, then `limit.output`, `max_output_length` |
 | image input | `vision`, then `input_modalities` or `modalities.input` (an entry naming `image` or an image MIME type) |
-| reasoning | `reasoning` (an object, or a bare flag), then `capabilities.reasoning` (`supported`, or a non-empty `effort_levels`/`effort` list), then `supported_features`: a list naming `reasoning` means it does, and a list that omits it means it does not |
+| reasoning | `reasoning` (a flag or an object), then `capabilities.reasoning`, then `supported_features`. An explicit negative flag, or a feature list that omits `reasoning`, means it does not |
+| thinking levels | `effort_levels` or `effort` on the reasoning object the entry carries, then `supported_reasoning_levels` from the matching metadata; a positive flag with no published list keeps pi's default levels |
 | cost | `pricing`, then `cost.text` (`input.price`, `output.price`, `input.cache.read`, `input.cache.write`) |
 
 Shapes pi has no field for are left alone rather than guessed at: a context-length
@@ -137,13 +139,20 @@ Some endpoints keep that metadata outside the entries: Ollama Cloud's
 is filled from the top-level entry whose `slug` equals the id, and an explicit
 data value always wins. Context comes from `context_window`, or from
 `max_context_window` when that is absent; image support comes from
-`input_modalities` containing `image`; reasoning support comes from
-`supported_reasoning_levels` (an effort of `none` alone means no reasoning).
-Models the endpoint hides stay listed. A malformed metadata list, an entry
+`input_modalities` containing `image`; reasoning support and its levels come from
+`supported_reasoning_levels`, whose entries may be strings or objects carrying an
+`effort` string. Models the endpoint hides stay listed. A malformed metadata list, an entry
 without a slug, a duplicate slug, or a duplicate model id fails the refresh;
 supplementary field values are validated when consumed, so an unused value
 never overrides or invalidates an explicit data value. An empty `data` array
 is a valid catalog and replaces the stored list.
+
+A published level list limits pi to the levels it can represent. `none` maps to
+`off`, and `ultra` maps to `max` where `max` is absent. Matching ignores case
+and sends the published spelling, unlisted levels are hidden, and unknown names
+are ignored rather than guessed at. A list with no recognised level above
+`off` leaves thinking off, and a published default alone does not establish
+which levels are available.
 
 Model costs come from each data entry's OpenRouter-shaped `pricing` object:
 `prompt`, `completion`, `input_cache_read`, and `input_cache_write` are
