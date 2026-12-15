@@ -102,7 +102,7 @@ export class CatalogReasoning {
 			if (typeof carried !== "string" || carried.trim() === "") {
 				throw this.failure(metadata ? "has an invalid supported_reasoning_levels entry" : problem);
 			}
-			return carried.trim();
+			return carried;
 		});
 	}
 
@@ -112,7 +112,7 @@ export class CatalogReasoning {
 		const map: Required<LevelMap> = { off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null };
 		const names = new Map<string, string>();
 		for (const effort of efforts) {
-			const name = effort.toLowerCase();
+			const name = effort.trim().toLowerCase();
 			if (!names.has(name)) {
 				names.set(name, effort);
 			}

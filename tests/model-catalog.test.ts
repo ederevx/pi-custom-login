@@ -452,6 +452,7 @@ test("reasoning support and the levels pi offers come from what the catalog decl
 		["only unknown efforts disable reasoning", { id: "m", reasoning: { effort: ["future"] } }, undefined, false, undefined],
 		["none and unknown efforts disable reasoning", { id: "m", reasoning: { effort: ["none", "future"] } }, undefined, false, undefined],
 		["case duplicates keep the first published spelling", { id: "m", reasoning: { effort: ["HIGH", "high"] } }, undefined, true, levels({ high: "HIGH" })],
+		["matching trims whitespace but preserves the published effort", { id: "m", reasoning: { effort: [" HIGH ", "high"] } }, undefined, true, levels({ high: " HIGH " })],
 		["ultra supplies max with its published spelling", { id: "m", reasoning: { effort: ["ultra"] } }, undefined, true, levels({ max: "ultra" })],
 		["canonical max wins over ultra", { id: "m", reasoning: { effort: ["ultra", "max"] } }, undefined, true, levels({ max: "max" })],
 		["canonical off wins over none", { id: "m", reasoning: { effort: ["none", "off", "low"] } }, undefined, true, levels({ off: "off", low: "low" })],
