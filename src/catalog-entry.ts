@@ -1,5 +1,6 @@
 /** Turns one `/models` catalog entry into a pi model, refusing unusable ones. */
 
+import { CatalogReasoning } from "./catalog-reasoning.ts";
 import { DEFAULT_API, FallbackLimits, type RefreshedModels } from "./provider-config.ts";
 
 export class CatalogEntry {
@@ -25,7 +26,7 @@ export class CatalogEntry {
 				this.text(metadata, "display_name", true) ??
 				id,
 			api: DEFAULT_API,
-			reasoning: this.reasoning(metadata),
+			...new CatalogReasoning(this.fields, this.label).read(metadata),
 			input: this.imageSupport(metadata) === true ? ["text", "image"] : ["text"],
 			contextWindow: this.contextWindow(metadata),
 			maxTokens: this.maxTokens(metadata),
@@ -64,53 +65,6 @@ export class CatalogEntry {
 		return declared ?? this.limit(metadata, "max_output_tokens") ?? FallbackLimits.maxTokens();
 	}
 
-	/** A declared reasoning shape settles the question for the entry itself, and a
-	 *  feature list that omits reasoning is such a declaration. */
-	private reasoning(metadata: Record<string, unknown> | undefined): boolean {
-		const declared = this.declaredReasoning();
-		if (declared !== undefined) {
-			return declared;
-		}
-		const features = this.features();
-		if (features !== undefined) {
-			return features.includes("reasoning");
-		}
-		return this.metadataEfforts(metadata).some((effort) => effort !== "none");
-	}
-
-	/** `reasoning` wins over `capabilities.reasoning`, which is read only when it is reached. */
-	private declaredReasoning(): boolean | undefined {
-		if (this.fields.reasoning !== undefined) {
-			return this.declaredFlag(this.fields.reasoning, "reasoning");
-		}
-		const nested = this.at(["capabilities"])?.reasoning;
-		return nested === undefined ? undefined : this.declaredFlag(nested, "capabilities.reasoning");
-	}
-
-	/** A declared reasoning shape - a flag, or an object whose levels may be spelled
-	 *  `effort_levels` or `effort` - settles it, and an explicit `supported` flag wins. */
-	private declaredFlag(declared: unknown, label: string): boolean {
-		if (declared === null) {
-			return false;
-		}
-		if (typeof declared === "boolean") {
-			return declared;
-		}
-		if (typeof declared !== "object" || Array.isArray(declared)) {
-			throw this.failure(`has an invalid ${label}`);
-		}
-		const shape = declared as Record<string, unknown>;
-		const supported = this.optionalBoolean(shape, "supported");
-		const levels = shape.effort_levels ?? shape.effort;
-		if (levels !== undefined && (!Array.isArray(levels) || !levels.every((level) => typeof level === "string"))) {
-			throw this.failure("has an invalid reasoning effort list");
-		}
-		if (supported !== undefined) {
-			return supported;
-		}
-		return Array.isArray(levels) && levels.length > 0;
-	}
-
 	/** `vision` is the flat flag; a modality list names the same capability. */
 	private imageSupport(metadata: Record<string, unknown> | undefined): boolean | undefined {
 		return (
@@ -130,18 +84,6 @@ export class CatalogEntry {
 			throw this.failure(`has an invalid ${label}`);
 		}
 		return value.some((modality) => modality === "image" || modality.startsWith("image/"));
-	}
-
-	/** Some catalogs list capabilities as feature names instead of objects. */
-	private features(): string[] | undefined {
-		const features = this.fields.supported_features;
-		if (features === undefined) {
-			return undefined;
-		}
-		if (!Array.isArray(features) || !features.every((feature) => typeof feature === "string")) {
-			throw this.failure("has an invalid supported_features");
-		}
-		return features;
 	}
 
 	/** Prices are USD per token in a router's `pricing` object and already USD per
@@ -264,23 +206,6 @@ export class CatalogEntry {
 			throw this.failure(`has a non-boolean ${field}`);
 		}
 		return value;
-	}
-
-	private metadataEfforts(metadata: Record<string, unknown> | undefined): string[] {
-		const levels = metadata?.supported_reasoning_levels;
-		if (levels === undefined) {
-			return [];
-		}
-		if (!Array.isArray(levels)) {
-			throw this.failure("has an invalid supported_reasoning_levels");
-		}
-		return levels.map((level) => {
-			const effort = typeof level === "object" && level !== null ? (level as Record<string, unknown>).effort : undefined;
-			if (typeof effort !== "string" || effort.trim() === "") {
-				throw this.failure("has an invalid supported_reasoning_levels entry");
-			}
-			return effort;
-		});
 	}
 
 	private failure(problem: string): Error {
