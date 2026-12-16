@@ -365,6 +365,21 @@ test("a missing limit is filled from the metadata, an entry alias, or the ceilin
 		["metadata max_output_tokens for a missing output limit", { id: "model" }, [{ slug: "model", max_output_tokens: 32000 }], DEFAULT_CONTEXT_WINDOW, 32000],
 		["an entry-level max_context_window for the window", { id: "m", max_context_window: 4096 }, undefined, 4096, DEFAULT_MAX_TOKENS],
 		["an entry-level ceiling above the indexed window", { id: "model", max_context_window: 400000 }, [{ slug: "model", context_window: 200000 }], 200000, DEFAULT_MAX_TOKENS],
+		["a flat completion limit supplies the output cap", { id: "model", max_completion_tokens: 393216 }, undefined, DEFAULT_CONTEXT_WINDOW, 393216],
+		["a top provider supplies the completion limit", { id: "model", top_provider: { max_completion_tokens: 65536 } }, undefined, DEFAULT_CONTEXT_WINDOW, 65536],
+		["metadata supplies a completion limit", { id: "model" }, [{ slug: "model", max_completion_tokens: 98304 }], DEFAULT_CONTEXT_WINDOW, 98304],
+		["max_output_tokens wins over completion limits", { id: "model", max_output_tokens: 8192, max_completion_tokens: 393216 }, undefined, DEFAULT_CONTEXT_WINDOW, 8192],
+		["limit.output wins over a flat completion limit", { id: "model", limit: { output: 32768 }, max_completion_tokens: 65536 }, undefined, DEFAULT_CONTEXT_WINDOW, 32768],
+		["max_output_length wins over a flat completion limit", { id: "model", max_output_length: 4096, max_completion_tokens: 65536 }, undefined, DEFAULT_CONTEXT_WINDOW, 4096],
+		["the flat completion limit wins over the top provider", { id: "model", max_completion_tokens: 65536, top_provider: { max_completion_tokens: 32768 } }, undefined, DEFAULT_CONTEXT_WINDOW, 65536],
+		["an entry completion limit wins over supplementary metadata", { id: "model", max_completion_tokens: 65536 }, [{ slug: "model", max_output_tokens: 8192 }], DEFAULT_CONTEXT_WINDOW, 65536],
+		["metadata max_output_tokens wins over max_completion_tokens", { id: "model" }, [{ slug: "model", max_output_tokens: 32768, max_completion_tokens: 65536 }], DEFAULT_CONTEXT_WINDOW, 32768],
+		["a null top provider limit falls through to metadata", { id: "model", top_provider: { max_completion_tokens: null } }, [{ slug: "model", max_output_tokens: 8192 }], DEFAULT_CONTEXT_WINDOW, 8192],
+		["a null top provider limit without metadata uses the fallback", { id: "model", top_provider: { max_completion_tokens: null } }, undefined, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS],
+		["an unused malformed completion limit is ignored", { id: "model", max_output_tokens: 8192, max_completion_tokens: "bad" }, undefined, DEFAULT_CONTEXT_WINDOW, 8192],
+		["an unused malformed top provider is ignored", { id: "model", max_completion_tokens: 8192, top_provider: "bad" }, undefined, DEFAULT_CONTEXT_WINDOW, 8192],
+		["a context window alone supplies no output limit", { id: "model", context_window: 1048576 }, undefined, 1048576, DEFAULT_MAX_TOKENS],
+		["reasoning alone supplies no output limit", { id: "model", reasoning: true }, undefined, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS],
 	];
 	for (const [label, entry, metadata, contextWindow, maxTokens] of cases) {
 		respondWith(metadata === undefined ? { data: [entry] } : { data: [entry], models: metadata });
@@ -421,12 +436,14 @@ test("an online refresh replaces stale output limits and prefers published limit
 	const stored = [
 		{ id: "missing", maxTokens: 16384 },
 		{ id: "published", maxTokens: 16384 },
+		{ id: "completion", maxTokens: 16384 },
 	];
 
 	respondWith({
 		data: [
 			{ id: "missing" },
 			{ id: "published", max_output_tokens: 8192 },
+			{ id: "completion", max_completion_tokens: 393216 },
 		],
 	});
 
@@ -437,6 +454,7 @@ test("an online refresh replaces stale output limits and prefers published limit
 	assertEq(capture.requests, 1);
 	assertEq(models[0].maxTokens, 131072);
 	assertEq(models[1].maxTokens, 8192);
+	assertEq(models[2].maxTokens, 393216);
 
 	const persisted = capture.persisted?.models as
 		| readonly { maxTokens?: number }[]
@@ -444,6 +462,7 @@ test("an online refresh replaces stale output limits and prefers published limit
 
 	assertEq(persisted?.[0].maxTokens, 131072);
 	assertEq(persisted?.[1].maxTokens, 8192);
+	assertEq(persisted?.[2].maxTokens, 393216);
 });
 
 test("an empty catalog is valid and replaces the stored list", async () => {
@@ -656,17 +675,24 @@ test("a pricing number the catalog cannot convert rejects before persisting", as
 });
 
 test("a limit the catalog cannot use rejects before persisting", async () => {
-	const cases: Array<[string, unknown, unknown]> = [];
+	const cases: Array<[string, unknown, unknown, string]> = [];
 	for (const value of [1.5, Number.MAX_SAFE_INTEGER + 1]) {
-		cases.push([`an entry limit of ${value}`, { data: [{ id: "model", max_output_tokens: value }] }, undefined]);
-		cases.push([`a metadata limit of ${value}`, { data: [{ id: "model" }] }, [{ slug: "model", max_output_tokens: value }]]);
+		cases.push([`an entry limit of ${value}`, { data: [{ id: "model", max_output_tokens: value }] }, undefined, "max_output_tokens"]);
+		cases.push([`a metadata limit of ${value}`, { data: [{ id: "model" }] }, [{ slug: "model", max_output_tokens: value }], "max_output_tokens"]);
 	}
 	for (const value of [0, -1, "32768", null, true, {}, [], NaN, Infinity]) {
-		cases.push([`max_output_tokens ${String(value)}`, { data: [{ id: "valid" }, { id: "model", max_output_tokens: value }] }, undefined]);
+		const shown = String(value);
+		cases.push([`max_output_tokens ${shown}`, { data: [{ id: "valid" }, { id: "model", max_output_tokens: value }] }, undefined, "max_output_tokens"]);
+		cases.push([`max_completion_tokens ${shown}`, { data: [{ id: "valid" }, { id: "model", max_completion_tokens: value }] }, undefined, "max_completion_tokens"]);
+		cases.push([`metadata max_completion_tokens ${shown}`, { data: [{ id: "valid" }, { id: "model" }] }, [{ slug: "model", max_completion_tokens: value }], "max_completion_tokens"]);
+		if (value !== null) {
+			cases.push([`a top provider limit of ${shown}`, { data: [{ id: "valid" }, { id: "model", top_provider: { max_completion_tokens: value } }] }, undefined, "max_completion_tokens"]);
+		}
 	}
-	for (const [label, body, models] of cases) {
+	cases.push(["a malformed top provider", { data: [{ id: "valid" }, { id: "model", top_provider: "bad" }] }, undefined, "top_provider"]);
+	for (const [label, body, models, field] of cases) {
 		respondWith(models === undefined ? body : { ...(body as Record<string, unknown>), models });
-		await assertRejects(() => new ModelCatalog(ENTRY).models(networked()), "has an invalid max_output_tokens", label);
+		await assertRejects(() => new ModelCatalog(ENTRY).models(networked()), `has an invalid ${field}`, label);
 		assertEq(capture.persisted, undefined, label);
 	}
 });

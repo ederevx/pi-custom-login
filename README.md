@@ -114,7 +114,7 @@ sits in:
 | --- | --- |
 | display name | `display_name`, then `name` |
 | context window | `context_window`, then `limit.context`, `context_length`; `max_context_window` only stands in when none of those is present |
-| output cap | `max_output_tokens`, then `limit.output`, `max_output_length` |
+| output cap | `max_output_tokens`, then `limit.output`, `max_output_length`, `max_completion_tokens`, and `top_provider.max_completion_tokens` |
 | image input | `vision`, then `input_modalities` or `modalities.input` (an entry naming `image` or an image MIME type) |
 | reasoning | `reasoning` (a flag or an object), then `capabilities.reasoning`, then `supported_features`. An explicit negative flag, or a feature list that omits `reasoning`, means it does not |
 | thinking levels | `effort_levels` or `effort` on the reasoning object the entry carries, then `supported_reasoning_levels` from the matching metadata; a positive flag with no published list keeps pi's default levels |
@@ -170,16 +170,29 @@ refresh without replacing the stored list. Other pricing formats and
 conditional pricing - including OpenCode's time-of-day `cost.multipliers` and
 any `overrides` beside a price - are not interpreted. Its output limit uses
 the data entry's `max_output_tokens`, then
-`limit.output`, then `max_output_length`, then the supplementary entry's
-`max_output_tokens`. Only when all are absent does `defaultMaxTokens` apply.
+`limit.output`, then `max_output_length`, then `max_completion_tokens`, then
+the entry's `top_provider.max_completion_tokens`, then the supplementary
+entry's `max_output_tokens`, then its `max_completion_tokens`. A null
+`top_provider.max_completion_tokens` names no concrete limit and supplies
+none. Only when all are absent does `defaultMaxTokens` apply.
 A `truncation_policy` controls tool-output truncation and is never used as an
 output cap.
 
 Missing context and output limits fall back to `defaultContextWindow` and
 `defaultMaxTokens`, each 131072 tokens by default. These settings are
-independent. On endpoints that count reasoning tokens toward the output
-limit, reasoning and the final answer share that allowance; thinking effort
-alone does not guarantee that the answer will fit. `/custom-login-settings`
+independent. A published output limit wins over the fallback, including
+when it is smaller.
+
+When the catalog omits an output limit, pi uses `defaultMaxTokens` as
+the model's output allowance and may reduce it to fit the remaining
+context. The displayed value is then a configured assumption, not a
+limit reported by the endpoint.
+
+On endpoints that count reasoning tokens toward the output limit,
+reasoning and the final answer share that allowance. Thinking effort
+does not guarantee that the answer will fit. Use a model's `maxTokens`
+override to supply a verified limit that its catalog omits.
+`/custom-login-settings`
 shows both settings with their units and environment variables, edits the
 `piCustomLogin` section of pi's `settings.json`, and restores the defaults. An
 environment variable still pins its row and wins; an invalid or empty variable

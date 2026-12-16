@@ -58,11 +58,33 @@ export class CatalogEntry {
 		return window ?? this.firstLimit(["max_context_window"]) ?? ceiling ?? FallbackLimits.contextWindow();
 	}
 
-	/** `max_output_tokens` is the flat name; `limit.output` and `max_output_length`
-	 *  are the same cap under other names, and only stand in for it. */
+	/** `max_output_tokens` is the flat name; `limit.output`, `max_output_length` and
+	 *  `max_completion_tokens` are the same cap under other names, and only stand in
+	 *  for it. A router publishes the selected provider's completion limit beside them. */
 	private maxTokens(metadata: Record<string, unknown> | undefined): number {
-		const declared = this.firstLimit(["max_output_tokens"], ["limit", "output"], ["max_output_length"]);
-		return declared ?? this.limit(metadata, "max_output_tokens") ?? FallbackLimits.maxTokens();
+		const declared = this.firstLimit(
+			["max_output_tokens"],
+			["limit", "output"],
+			["max_output_length"],
+			["max_completion_tokens"],
+		);
+		return (
+			declared ??
+			this.providerLimit() ??
+			this.limit(metadata, "max_output_tokens") ??
+			this.limit(metadata, "max_completion_tokens") ??
+			FallbackLimits.maxTokens()
+		);
+	}
+
+	/** A router names no concrete provider completion limit as null, which supplies
+	 *  no limit rather than an invalid one; any other unusable value still rejects. */
+	private providerLimit(): number | undefined {
+		const provider = this.at(["top_provider"]);
+		if (provider?.max_completion_tokens === null) {
+			return undefined;
+		}
+		return this.limit(provider, "max_completion_tokens");
 	}
 
 	/** `vision` is the flat flag; a modality list names the same capability. */
